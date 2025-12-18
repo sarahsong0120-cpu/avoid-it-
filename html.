@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>동물 친구들의 모험</title>
+    <style>
+        /* CSS 스타일링 */
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Malgun Gothic', sans-serif;
+            background-color: #87CEEB; /* 하늘 배경색 */
+            touch-action: none; /* 모바일 스크롤 방지 */
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        #setup-box {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 30px;
+            border-radius: 20px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            max-width: 80%;
+        }
+
+        input {
+            width: 80%;
+            padding: 12px;
+            font-size: 18px;
+            border: 2px solid #ddd;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            outline: none;
+        }
+
+        .char-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+
+        .char-btn {
+            padding: 10px;
+            border: 3px solid #eee;
+            border-radius: 15px;
+            cursor: pointer;
+            font-size: 30px;
+            transition: 0.3s;
+            background: white;
+        }
+
+        .char-btn.selected {
+            border-color: #ffcc00;
+            background: #fff9db;
+            transform: scale(1.1);
+        }
+
+        .char-name {
+            font-size: 12px;
+            display: block;
+            color: #666;
+            margin-top: 5px;
+        }
+
+        #start-btn {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 20px;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #388E3C;
+        }
+
+        #start-btn:active {
+            transform: translateY(4px);
+            box-shadow: none;
+        }
+
+        /* 인게임 정보 표시 */
+        #game-hud {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%;
+            padding: 15px 20px;
+            display: none;
+            box-sizing: border-box;
+            pointer-events: none;
+            z-index: 50;
+            font-weight: bold;
+            font-size: 20px;
+            color: #333;
+        }
+
+        #hud-left { float: left; }
+        #hud-right { float: right; display: flex; align-items: center; }
+
+        #finish-msg {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 50px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 3px 3px 10px rgba(0,0,0,0.5);
+            display: none;
+            z-index: 200;
+        }
+
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div id="setup-box">
+            <h2 style="margin-top:0">이름을 입력하세요</h2>
+            <input type="text" id="player-input" placeholder="이름" maxlength="6">
+            
+            <h3>캐릭터 선택</h3>
+            <div class="char-grid" id="char-grid">
+                <div class="char-btn selected" data-char="🐶"><span class="emoji">🐶</span><span class="char-name">강아지</span></div>
+                <div class="char-btn" data-char="🐱"><span class="emoji">🐱</span><span class="char-name">고양이</span></div>
+                <div class="char-btn" data-char="🦒"><span class="emoji">🦒</span><span class="char-name">기린</span></div>
+                <div class="char-btn" data-char="🐻‍❄️"><span class="emoji">🐻‍❄️</span><span class="char-name">북극곰</span></div>
+                <div class="char-btn" data-char="🐆"><span class="emoji">🐆</span><span class="char-name">표범</span></div>
+                <div class="char-btn" data-char="🐜"><span class="emoji">🐜</span><span class="char-name">개미</span></div>
+            </div>
+
+            <button id="start-btn">GAME START</button>
+        </div>
+    </div>
+
+    <div id="game-hud">
+        <div id="hud-left"><span id="display-name"></span></div>
+        <div id="hud-right">
+            <span id="display-lives" style="margin-right: 20px;">❤️❤️❤️❤️</span>
+            <span>점수: <span id="display-score">0</span></span>
+        </div>
+    </div>
+
+    <div id="finish-msg">미션 완료!</div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        // 자바스크립트 로직
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const uiLayer = document.getElementById('ui-layer');
+        const gameHud = document.getElementById('game-hud');
+        const finishMsg = document.getElementById('finish-msg');
+
+        // 상태 변수
+        let isRunning = false;
+        let score = 0;
+        let lives = 4;
+        let selectedChar = "🐶";
+        let frameCount = 0;
+        const targetTime = 60 * 60; // 약 1분 (60fps 기준)
+
+        // 캔버스 크기 조절
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // 캐릭터 선택 로직
+        const charBtns = document.querySelectorAll('.char-btn');
+        charBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                charBtns.forEach(b => b.classList.remove('selected'));
+                btn.classList.add('selected');
+                selectedChar = btn.dataset.char;
+            });
+        });
+
+        // 플레이어 객체
+        const player = {
+            x: 50,
+            y: 0,
+            w: 50,
+            h: 50,
+            dy: 0,
+            jumpForce: -15,
+            gravity: 0.8,
+            ground: 0,
+            jump() {
+                if (this.y === this.ground) {
+                    this.dy = this.jumpForce;
+                }
+            },
+            update() {
+                this.ground = canvas.height - 100;
+                this.y += this.dy;
+                if (this.y < this.ground) {
+                    this.dy += this.gravity;
+                } else {
+                    this.y = this.ground;
+                    this.dy = 0;
+                }
+            },
+            draw() {
+                ctx.font = "50px Arial";
+                ctx.fillText(selectedChar, this.x, this.y);
+            }
+        };
+
+        const obstacles = [];
+        const coins = [];
+        let portal = null;
+
+        // 게임 시작
+        document.getElementById('start-btn').addEventListener('click', () => {
+            const name = document.getElementById('player-input').value || "모험가";
+            document.getElementById('display-name').innerText = name;
+            uiLayer.style.display = 'none';
+            gameHud.style.display = 'block';
+            isRunning = true;
+            gameLoop();
+        });
+
+        // 조작 (클릭/터치)
+        window.addEventListener('mousedown', () => player.jump());
+        window.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            player.jump();
+        }, {passive: false});
+
+        function gameLoop() {
+            if (!isRunning) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            frameCount++;
+
+            // 땅 그리기
+            ctx.fillStyle = "#8B4513";
+            ctx.fillRect(0, canvas.height - 50, canvas.width, 50);
+            ctx.fillStyle = "#228B22";
+            ctx.fillRect(0, canvas.height - 60, canvas.width, 10);
+
+            player.update();
+            player.draw();
+
+            // 장애물 생성 (점점 빠르게)
+            if (frameCount % 100 === 0 && frameCount < targetTime - 200) {
+                const height = 30 + Math.random() * 50;
+                obstacles.push({ x: canvas.width, y: canvas.height - 60 - height, w: 30, h: height });
+            }
+
+            // 코인 생성
+            if (frameCount % 80 === 0 && frameCount < targetTime - 200) {
+                coins.push({ x: canvas.width, y: canvas.height - 150 - Math.random() * 100, r: 15 });
+            }
+
+            // 포탈 생성 (1분 시점)
+            if (frameCount === targetTime) {
+                portal = { x: canvas.width, y: canvas.height - 180, w: 80, h: 120 };
+            }
+
+            // 장애물 이동 및 충돌
+            obstacles.forEach((obs, i) => {
+                obs.x -= 6;
+                ctx.fillStyle = "#ff4757";
+                ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+
+                if (player.x < obs.x + obs.w && player.x + 40 > obs.x && player.y - 40 < obs.y + obs.h && player.y > obs.y) {
+                    lives--;
+                    obstacles.splice(i, 1);
+                    updateHUD();
+                    if (lives <= 0) gameOver();
+                }
+            });
+
+            // 코인 이동 및 획득
+            coins.forEach((coin, i) => {
+                coin.x -= 5;
+                ctx.fillStyle = "#ffd700";
+                ctx.beginPath();
+                ctx.arc(coin.x, coin.y, coin.r, 0, Math.PI*2);
+                ctx.fill();
+
+                let dist = Math.hypot(player.x + 25 - coin.x, player.y - 25 - coin.y);
+                if (dist < 40) {
+                    score += 11;
+                    coins.splice(i, 1);
+                    updateHUD();
+                }
+            });
+
+            // 포탈 이동 및 클리어
+            if (portal) {
+                portal.x -= 4;
+                ctx.font = "80px Arial";
+                ctx.fillText("🌀", portal.x, portal.y + 80);
+                if (player.x < portal.x + portal.w && player.x + 40 > portal.x) {
+                    missionComplete();
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function updateHUD() {
+            document.getElementById('display-score').innerText = score;
+            document.getElementById('display-lives').innerText = "❤️".repeat(lives);
+        }
+
+        function gameOver() {
+            isRunning = false;
+            alert("게임 오버! 점수: " + score);
+            location.reload();
+        }
+
+        function missionComplete() {
+            isRunning = false;
+            finishMsg.style.display = 'block';
+        }
+    </script>
+</body>
+</html>
